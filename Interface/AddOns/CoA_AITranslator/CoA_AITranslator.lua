@@ -1065,7 +1065,7 @@ local function TranslateBracketName(name, allowAI)
     if need then
         local zh, pfx, sfx = LookupWithDecoration(tmpl, vars)
         if zh then
-            local restored = RestoreText(pfx or "", vars) .. RestoreText(zh, vars) .. RestoreText(sfx or "", vars)
+            local restored = RestoreText((pfx or "") .. zh .. (sfx or ""), vars)
             CacheExactResult(trimmed, restored)
             return restored, true, tmpl, vars
         end
@@ -1123,7 +1123,22 @@ RestoreText = function(zhTemplate, vars)
         end
     end
     if vars["{1}"] and not vars["{2}"] and not string.find(zhTemplate, "{1}", 1, true) then
-        local temp = zhTemplate:gsub("({[A-Z]+%d+})", "\1%1\2")
+        local savedTags = {}
+        local tagIdx = 0
+        local function stashTag(m)
+            tagIdx = tagIdx + 1
+            local hi = string.char(65 + math.floor((tagIdx - 1) / 26) % 26)
+            local lo = string.char(65 + ((tagIdx - 1) % 26))
+            local sKey = "\1P" .. hi .. lo .. "\2"
+            savedTags[sKey] = m
+            return sKey
+        end
+        -- 用纯字母、不含数字的哨兵藏起所有占位符与 WoW 颜色/图标/链接标签，避免被下方 %d+ 误匹配
+        local temp = zhTemplate
+            :gsub("({[A-Z]+%d+})", stashTag)
+            :gsub("(|[cC]%x%x%x%x%x%x%x%x)", stashTag)
+            :gsub("(|T.-|t)", stashTag)
+            :gsub("(|H.-|h)", stashTag)
         local replaced = false
         temp = temp:gsub("(%d+[,%.%d]*)", function(m)
             if not replaced then
@@ -1133,7 +1148,7 @@ RestoreText = function(zhTemplate, vars)
             return m
         end)
         if replaced then
-            zhTemplate = temp:gsub("\1({[A-Z]+%d+})\2", "%1")
+            zhTemplate = temp:gsub("(\1P%a%a\2)", savedTags)
         end
     end
     return (zhTemplate:gsub("({[A-Z0-9]+})", vars))
@@ -1387,7 +1402,7 @@ local function TryParagraphStaticLookup(rawText)
         local pZh, pPfx, pSfx = LookupWithDecoration(pTmpl, pVars)
         if pZh then
             anyHit = true
-            return RestoreText(pPfx or "", pVars) .. RestoreText(pZh, pVars) .. RestoreText(pSfx or "", pVars)
+            return RestoreText((pPfx or "") .. pZh .. (pSfx or ""), pVars)
         end
         local pk, pkVars = PlainKey(para)
         if pk and pk ~= pTmpl then
@@ -1635,7 +1650,7 @@ ProcessTranslation = function(rawText)
 
     local zh, decoPrefix, decoSuffix = LookupWithDecoration(tmpl, vars)
     if zh then
-        local final = RestoreText(decoPrefix or "", vars) .. RestoreText(zh, vars) .. RestoreText(decoSuffix or "", vars)
+        local final = RestoreText((decoPrefix or "") .. zh .. (decoSuffix or ""), vars)
         StoreRawCache(rawText, final)
         CacheExactResult(rawText, final)
         return final, true, tmpl, vars
